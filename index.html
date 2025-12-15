@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>精度改善版：スマートフォン姿勢判定</title>
+  <title>スマートフォン姿勢判定＋YouTube音あり再生</title>
   <style>
     :root { --w: 240px; --h: 320px; }
     body {
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, "Noto Sans JP";
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, "Noto Sans JP", "Apple Color Emoji", "Segoe UI Emoji";
       font-size: 18px;
       margin: 0;
       color: #111;
@@ -106,27 +106,101 @@
       .pair { flex-direction: column; flex-wrap: nowrap; }
     }
     #canvas { display: none; }
-    .confidence-bar {
-      width: 100%;
-      height: 20px;
-      background: #eee;
-      border-radius: 4px;
-      overflow: hidden;
-      margin: 8px 0;
+
+    /* ▼ YouTube用スタイル ▼ */
+    input[type="url"] {
+      width: min(400px, 90vw);
+      padding: 8px;
+      font-size: 16px;
+      box-sizing: border-box;
     }
-    .confidence-fill {
-      height: 100%;
-      background: linear-gradient(90deg, #16a34a, #eab308, #dc2626);
-      transition: width 0.3s;
+    .yt-controls {
+      margin-top: 8px;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    iframe {
+      width: 100%;
+      max-width: 640px;
+      aspect-ratio: 16/9;
+      border: none;
+      border-radius: 8px;
+      background: #000;
+    }
+
+    /* ▼ 感度調整用スタイル ▼ */
+    .sensitivity-panel {
+      background: #f8f9fa;
+      padding: 16px;
+      border-radius: 8px;
+      margin-top: 12px;
+    }
+    .slider-group {
+      margin: 12px 0;
+    }
+    .slider-group label {
+      display: block;
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 4px;
+      color: #374151;
+    }
+    .slider-group input[type="range"] {
+      width: 100%;
+      height: 6px;
+      border-radius: 3px;
+      background: #d1d5db;
+      outline: none;
+      -webkit-appearance: none;
+    }
+    .slider-group input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #0ea5e9;
+      cursor: pointer;
+    }
+    .slider-group input[type="range"]::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #0ea5e9;
+      cursor: pointer;
+      border: none;
+    }
+    .slider-value {
+      display: inline-block;
+      min-width: 60px;
+      text-align: right;
+      font-family: ui-monospace, monospace;
+      font-size: 13px;
+      color: #0ea5e9;
+      font-weight: 600;
+    }
+    .preset-buttons {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+      flex-wrap: wrap;
+    }
+    .preset-buttons button {
+      font-size: 13px;
+      padding: 6px 12px;
     }
   </style>
 </head>
 <body>
   <header>
-    <h1>精度改善版：姿勢判定 <span class="badge">v4.0</span></h1>
+    <h1>スマートフォン姿勢判定 <span class="badge">感度調整版</span></h1>
   </header>
 
   <main>
+    <!-- 姿勢判定ステージ -->
     <section class="stage">
       <div class="controls">
         <button id="startBtn" class="primary">測定開始</button>
@@ -139,14 +213,9 @@
       </div>
     </section>
 
+    <!-- 姿勢判定・ログパネル -->
     <section class="panel">
       <div id="warning" class="ok">測定待機中</div>
-      <div>
-        <div style="font-size: 14px; color: #666; margin-bottom: 4px;">姿勢悪化度</div>
-        <div class="confidence-bar">
-          <div id="confidenceBar" class="confidence-fill" style="width: 0%"></div>
-        </div>
-      </div>
       <div class="row">
         <div>
           <h3>現在値</h3>
@@ -154,145 +223,166 @@
         </div>
       </div>
       <p class="hint">
-        <strong>改善点:</strong><br>
-        ✓ 移動平均フィルタで安定性向上<br>
-        ✓ 個人差に対応した適応的閾値<br>
-        ✓ 複合スコアによる総合判定<br>
-        ✓ ヒステリシス機能で誤判定防止<br>
-        ✓ 信頼度ベースの警告制御
+        使い方：<strong>測定開始</strong> → 良い姿勢で <strong>基準ボタン</strong> を押し、メッセージに従って3秒静止 →<br>
+        キャリブを押さない場合も、開始直後の顔向きを基準にして判定します。<br>
+        不要なら <strong>解除</strong>。iOS は開始時にセンサー許可が必要です。
       </p>
 
+      <!-- ▼ ログ操作UI ▼ -->
       <div class="controls" style="margin-top:6px">
         <button id="logStartBtn">ログ開始</button>
         <button id="logStopBtn" disabled>ログ停止</button>
         <button id="exportCsvBtn">CSVエクスポート</button>
         <button id="clearLogBtn">ログ全削除</button>
       </div>
+      <!-- ▲ ログ操作UI ▲ -->
+
+      <!-- ▼ 感度調整パネル ▼ -->
+      <div class="sensitivity-panel">
+        <h3 style="margin-top:0; font-size:16px;">⚙️ 感度調整</h3>
+        
+        <div class="slider-group">
+          <label>
+            Pitch閾値1（顔が近い時）: <span class="slider-value" id="pitchThreshold1Value">30°</span>
+          </label>
+          <input type="range" id="pitchThreshold1" min="15" max="45" step="1" value="30">
+          <p class="hint" style="margin:4px 0 0;">顔が近い状態での警告基準角度</p>
+        </div>
+
+        <div class="slider-group">
+          <label>
+            Pitch閾値2（通常/遠い時）: <span class="slider-value" id="pitchThreshold2Value">40°</span>
+          </label>
+          <input type="range" id="pitchThreshold2" min="25" max="60" step="1" value="40">
+          <p class="hint" style="margin:4px 0 0;">通常距離での警告基準角度</p>
+        </div>
+
+        <div class="slider-group">
+          <label>
+            顔向き判定感度: <span class="slider-value" id="dirSensitivityValue">1.0x</span>
+          </label>
+          <input type="range" id="dirSensitivity" min="0.5" max="2.0" step="0.1" value="1.0">
+          <p class="hint" style="margin:4px 0 0;">顔の上下判定の敏感さ（大きいほど敏感）</p>
+        </div>
+
+        <div class="slider-group">
+          <label>
+            距離判定感度: <span class="slider-value" id="proxSensitivityValue">1.0x</span>
+          </label>
+          <input type="range" id="proxSensitivity" min="0.5" max="2.0" step="0.1" value="1.0">
+          <p class="hint" style="margin:4px 0 0;">顔の遠近判定の敏感さ（大きいほど敏感）</p>
+        </div>
+
+        <div class="preset-buttons">
+          <button onclick="applyPreset('strict')">厳しめ</button>
+          <button onclick="applyPreset('normal')">標準</button>
+          <button onclick="applyPreset('relaxed')">ゆるめ</button>
+          <button onclick="saveSettings()">設定保存</button>
+          <button onclick="loadSettings()">設定読込</button>
+        </div>
+      </div>
+      <!-- ▲ 感度調整パネル ▲ -->
     </section>
+
+    <!-- ▼ YouTube 音あり再生パネル ▼ -->
+    <section class="panel">
+      <h3>YouTube音あり再生テスト</h3>
+      <div class="yt-controls">
+        <input id="ytUrl" type="url" placeholder="YouTubeのURLを貼り付け">
+        <button id="loadYtBtn">読み込み</button>
+      </div>
+      <iframe id="ytPlayer"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowfullscreen></iframe>
+      <p class="hint">
+        🔊 「読み込み」ボタンを押すと音付きで自動再生を試みます。<br>
+        iPhoneやSafariでは自動再生が無音または停止する場合があります。<br>
+        その場合はプレイヤーの ▶ ボタンを押すと音が出ます。
+      </p>
+    </section>
+    <!-- ▲ YouTube 音あり再生パネル ▲ -->
   </main>
 
+  <!-- MediaPipe -->
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
 
   <script>
-    // ========== 改善された設定 ==========
+    // ========== 設定/状態 ==========
     const PARAMS = {
-      // 移動平均のウィンドウサイズ
-      movingAvgWindow: 10,
-      
-      // 適応的閾値の学習率
-      adaptiveLearningRate: 0.01,
-      
-      // 判定のための複合スコア閾値
-      badPostureThreshold: 0.65,
-      goodPostureThreshold: 0.35,
-      
-      // 警告表示の持続時間 (ms)
-      sustainMs: 2000,
-      clearMs: 1000,
-      
-      // 警告音設定
-      beep: { intervalMs: 500, freq: 880, dur: 0.3, gain: 0.08 }
+      alphaPitch: 0.25, alphaRoll: 0.25, alphaYdiff: 0.3, alphaNoseZ: 0.25,
+      calibYdiff: null, calibNoseZ: null,
+      // しきい値（感度調整で変更可能）
+      absExitBand: 0.02,
+      closeEnter: -0.035, closeExit: -0.015, farEnter: 0.020, farExit: 0.005,
+      absCloseEnter: -0.15, absFarEnter: -0.10, absZExitBand: 0.02,
+      sustainMs: 10, clearMs: 10,
+      // 警告音
+      beep: { intervalMs: 500, freq: 880, dur: 0.3, gain: 0.08 },
+      // ★ 感度調整パラメータ
+      pitchThreshold1: 30,  // 顔が近い時の閾値
+      pitchThreshold2: 40,  // 通常距離の閾値
+      dirSensitivity: 1.0,  // 顔向き判定の感度
+      proxSensitivity: 1.0, // 距離判定の感度
     };
 
-    const video = document.getElementById('video');
+    const video  = document.getElementById('video');
     const canvas = document.getElementById('canvas');
-    const ctx = canvas.getContext('2d');
+    const ctx    = canvas.getContext('2d');
     const output = document.getElementById('output');
-    const warning = document.getElementById('warning');
-    const confidenceBar = document.getElementById('confidenceBar');
+    const warning= document.getElementById('warning');
     const startBtn = document.getElementById('startBtn');
     const calibBtn = document.getElementById('calibBtn');
     const resetBtn = document.getElementById('resetBtn');
 
-    // ========== データ構造 ==========
-    class MovingAverage {
-      constructor(size) {
-        this.size = size;
-        this.values = [];
-      }
-      
-      add(value) {
-        this.values.push(value);
-        if (this.values.length > this.size) {
-          this.values.shift();
-        }
-      }
-      
-      get() {
-        if (this.values.length === 0) return null;
-        return this.values.reduce((a, b) => a + b) / this.values.length;
-      }
-      
-      getStd() {
-        const avg = this.get();
-        if (!avg) return 0;
-        const squareDiffs = this.values.map(v => Math.pow(v - avg, 2));
-        return Math.sqrt(squareDiffs.reduce((a, b) => a + b) / this.values.length);
-      }
-    }
-
-    // 移動平均バッファ
-    const yDiffBuffer = new MovingAverage(PARAMS.movingAvgWindow);
-    const noseZBuffer = new MovingAverage(PARAMS.movingAvgWindow);
-    const pitchBuffer = new MovingAverage(PARAMS.movingAvgWindow);
-
-    // 基準値
-    let baselineYdiff = null;
-    let baselineNoseZ = null;
-    let baselinePitch = null;
-
-    // 適応的閾値
-    let adaptiveThresholds = {
-      yDiffRange: 0.1,
-      noseZRange: 0.05,
-      pitchRange: 20
-    };
-
-    // 状態管理
-    let rawPitch = 0, rawRoll = 0;
+    let rawPitch=0, rawRoll=0;
+    let sPitch=0, sRoll=0, sYdiff=null, sNoseZ=null;
+    let faceState = { dir: 'straight', prox: '通常距離' };
     let bentState = false;
-    let enterStart = null, exitStart = null;
-    let camera = null;
-    let lastInferenceTs = 0;
-    let faceDetected = false;
+    let enterStart = null, exitStart  = null;
+    let wasDown = false, wasUp = false, wasClose = false, wasFar = false;
 
-    // キャリブレーション
+    // ★ 3秒キャリブレーション状態
     let calibMode = false;
     let calibSamples = [];
     let calibStartTs = 0;
 
-    // 音声
+    // UI最適化
+    let lastWarnText = null, lastWarnBad = null;
+    let camera = null;
+    let lastInferenceTs = 0; // FPS制限
+
+    // 顔検出フラグ
+    let faceDetected = false;
+
+    // ★ 自動基準用（キャリブ押していない＆保存基準もない時に使う）
+    let autoBaseY = null, autoBaseZ = null;
+    let autoBaseCount = 0;
+    let autoBaseDone  = false;
+
+    // ======== 警告音（Web Audio） ========
     let audioCtx = null;
     let beepInterval = null;
 
-    // ========== 音声機能 ==========
     function ensureAudio() {
       try {
-        if (!audioCtx) {
-          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        }
-        if (audioCtx.state === 'suspended') {
-          audioCtx.resume?.();
-        }
-      } catch (e) {
-        console.warn('AudioContext初期化に失敗:', e);
-        audioCtx = null;
-      }
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+      } catch {}
     }
 
     function playBeep() {
+      ensureAudio();
       if (!audioCtx) return;
-      const { freq, dur, gain } = PARAMS.beep;
-      const osc = audioCtx.createOscillator();
-      const g = audioCtx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-      g.gain.setValueAtTime(gain, audioCtx.currentTime);
-      osc.connect(g).connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + dur);
-      osc.onended = () => { try { osc.disconnect(); g.disconnect(); } catch {} };
+      try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.frequency.value = PARAMS.beep.freq;
+        gain.gain.value = PARAMS.beep.gain;
+        osc.start();
+        osc.stop(audioCtx.currentTime + PARAMS.beep.dur);
+      } catch {}
     }
 
     function startBeepLoop() {
@@ -302,166 +392,390 @@
     }
 
     function stopBeepLoop() {
-      if (beepInterval) { clearInterval(beepInterval); beepInterval = null; }
+      if (!beepInterval) return;
+      clearInterval(beepInterval);
+      beepInterval = null;
     }
 
-    // ========== センサー ==========
-    function handleOrientation(e) {
-      rawPitch = e.beta ?? 0;
-      rawRoll = e.gamma ?? 0;
-      pitchBuffer.add(rawPitch);
+    // ======== 感度設定UI ========
+    const pitchThreshold1Slider = document.getElementById('pitchThreshold1');
+    const pitchThreshold1Value = document.getElementById('pitchThreshold1Value');
+    const pitchThreshold2Slider = document.getElementById('pitchThreshold2');
+    const pitchThreshold2Value = document.getElementById('pitchThreshold2Value');
+    const dirSensitivitySlider = document.getElementById('dirSensitivity');
+    const dirSensitivityValue = document.getElementById('dirSensitivityValue');
+    const proxSensitivitySlider = document.getElementById('proxSensitivity');
+    const proxSensitivityValue = document.getElementById('proxSensitivityValue');
+
+    pitchThreshold1Slider.addEventListener('input', (e) => {
+      PARAMS.pitchThreshold1 = parseInt(e.target.value);
+      pitchThreshold1Value.textContent = PARAMS.pitchThreshold1 + '°';
+    });
+
+    pitchThreshold2Slider.addEventListener('input', (e) => {
+      PARAMS.pitchThreshold2 = parseInt(e.target.value);
+      pitchThreshold2Value.textContent = PARAMS.pitchThreshold2 + '°';
+    });
+
+    dirSensitivitySlider.addEventListener('input', (e) => {
+      PARAMS.dirSensitivity = parseFloat(e.target.value);
+      dirSensitivityValue.textContent = PARAMS.dirSensitivity.toFixed(1) + 'x';
+    });
+
+    proxSensitivitySlider.addEventListener('input', (e) => {
+      PARAMS.proxSensitivity = parseFloat(e.target.value);
+      proxSensitivityValue.textContent = PARAMS.proxSensitivity.toFixed(1) + 'x';
+    });
+
+    // プリセット適用
+    window.applyPreset = function(preset) {
+      if (preset === 'strict') {
+        PARAMS.pitchThreshold1 = 20;
+        PARAMS.pitchThreshold2 = 30;
+        PARAMS.dirSensitivity = 1.5;
+        PARAMS.proxSensitivity = 1.5;
+      } else if (preset === 'normal') {
+        PARAMS.pitchThreshold1 = 30;
+        PARAMS.pitchThreshold2 = 40;
+        PARAMS.dirSensitivity = 1.0;
+        PARAMS.proxSensitivity = 1.0;
+      } else if (preset === 'relaxed') {
+        PARAMS.pitchThreshold1 = 40;
+        PARAMS.pitchThreshold2 = 50;
+        PARAMS.dirSensitivity = 0.7;
+        PARAMS.proxSensitivity = 0.7;
+      }
+      updateSliders();
+    };
+
+    function updateSliders() {
+      pitchThreshold1Slider.value = PARAMS.pitchThreshold1;
+      pitchThreshold1Value.textContent = PARAMS.pitchThreshold1 + '°';
+      pitchThreshold2Slider.value = PARAMS.pitchThreshold2;
+      pitchThreshold2Value.textContent = PARAMS.pitchThreshold2 + '°';
+      dirSensitivitySlider.value = PARAMS.dirSensitivity;
+      dirSensitivityValue.textContent = PARAMS.dirSensitivity.toFixed(1) + 'x';
+      proxSensitivitySlider.value = PARAMS.proxSensitivity;
+      proxSensitivityValue.textContent = PARAMS.proxSensitivity.toFixed(1) + 'x';
     }
 
-    // ========== 改善された姿勢判定 ==========
-    function calculatePostureScore(yDiff, noseZ, pitch) {
-      // 基準値がない場合はスコア計算不可
-      if (!baselineYdiff || !baselineNoseZ || baselinePitch === null) {
-        return 0.5; // 中立
+    // 設定の保存・読込
+    window.saveSettings = function() {
+      const settings = {
+        pitchThreshold1: PARAMS.pitchThreshold1,
+        pitchThreshold2: PARAMS.pitchThreshold2,
+        dirSensitivity: PARAMS.dirSensitivity,
+        proxSensitivity: PARAMS.proxSensitivity,
+      };
+      localStorage.setItem('posture-sensitivity', JSON.stringify(settings));
+      alert('設定を保存しました');
+    };
+
+    window.loadSettings = function() {
+      try {
+        const saved = localStorage.getItem('posture-sensitivity');
+        if (!saved) {
+          alert('保存された設定がありません');
+          return;
+        }
+        const settings = JSON.parse(saved);
+        PARAMS.pitchThreshold1 = settings.pitchThreshold1 || 30;
+        PARAMS.pitchThreshold2 = settings.pitchThreshold2 || 40;
+        PARAMS.dirSensitivity = settings.dirSensitivity || 1.0;
+        PARAMS.proxSensitivity = settings.proxSensitivity || 1.0;
+        updateSliders();
+        alert('設定を読み込みました');
+      } catch {
+        alert('設定の読み込みに失敗しました');
+      }
+    };
+
+    // ページ読み込み時に保存された設定を自動復元
+    window.addEventListener('load', () => {
+      try {
+        const saved = localStorage.getItem('posture-sensitivity');
+        if (saved) {
+          const settings = JSON.parse(saved);
+          PARAMS.pitchThreshold1 = settings.pitchThreshold1 || 30;
+          PARAMS.pitchThreshold2 = settings.pitchThreshold2 || 40;
+          PARAMS.dirSensitivity = settings.dirSensitivity || 1.0;
+          PARAMS.proxSensitivity = settings.proxSensitivity || 1.0;
+          updateSliders();
+        }
+      } catch {}
+    });
+
+    function setWarning(isBad, text) {
+      if (lastWarnText === text && lastWarnBad === isBad) return;
+      lastWarnText = text; lastWarnBad = isBad;
+      warning.textContent = text;
+      warning.className = isBad ? 'bad' : 'ok';
+    }
+
+    // ======== iOS DeviceOrientation ========
+    let permissionGranted = false;
+
+    async function requestOrientationPermission() {
+      if (typeof DeviceOrientationEvent === 'undefined') return false;
+      if (typeof DeviceOrientationEvent.requestPermission !== 'function') {
+        permissionGranted = true;
+        return true;
+      }
+      try {
+        const res = await DeviceOrientationEvent.requestPermission();
+        permissionGranted = (res === 'granted');
+        return permissionGranted;
+      } catch { return false; }
+    }
+
+    window.addEventListener('deviceorientation', (e) => {
+      if (!permissionGranted) return;
+      rawPitch = e.beta || 0;
+      rawRoll  = e.gamma || 0;
+    });
+
+    // ======== MediaPipe + カメラ ========
+    async function startAll() {
+      ensureAudio();
+      startBtn.disabled = true;
+      calibBtn.disabled = false;
+      resetBtn.disabled = false;
+
+      const ok = await requestOrientationPermission();
+      if (!ok) setWarning(true, 'センサー許可が得られませんでした');
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: 640, height: 480 }
+        });
+        video.srcObject = stream;
+        await video.play();
+      } catch (err) {
+        setWarning(true, 'カメラアクセス失敗: ' + err.message);
+        return;
       }
 
-      // 端末の傾きに応じた期待される顔の向き補正
-      const pitchDelta = pitch - baselinePitch;
-      
-      // Pitchが大きい（端末が水平に近い）とき、顔は上向き（yDiffが小さい）になるべき
-      // 1度の端末傾きにつき、約0.002のyDiff変化を期待
-      const expectedYdiffChange = -pitchDelta * 0.002;
-      const compensatedYdiff = yDiff - expectedYdiffChange;
-      
-      // 補正後の偏差を計算
-      const yDiffDeviation = Math.abs(compensatedYdiff - baselineYdiff) / adaptiveThresholds.yDiffRange;
-      const noseZDeviation = Math.abs(noseZ - baselineNoseZ) / adaptiveThresholds.noseZRange;
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
 
-      // 下向き姿勢の場合はペナルティ（補正後の値で判定）
-      const downwardPenalty = (compensatedYdiff - baselineYdiff) < -0.03 ? 0.3 : 0;
-      const closePenalty = (noseZ - baselineNoseZ) < -0.02 ? 0.2 : 0;
-      
-      // 複合スコア計算 (0=良い姿勢, 1=悪い姿勢)
-      let score = (yDiffDeviation * 0.5 + noseZDeviation * 0.5);
-      score += downwardPenalty + closePenalty;
-      
-      // 0-1の範囲にクリップ
-      return Math.max(0, Math.min(1, score));
+      const faceMesh = new FaceMesh({
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+      });
+      faceMesh.setOptions({
+        maxNumFaces: 1,
+        refineLandmarks: false,
+        minDetectionConfidence: 0.5,
+        minTrackingConfidence: 0.5
+      });
+      faceMesh.onResults(onFaceMeshResults);
+
+      camera = new Camera(video, {
+        onFrame: async () => {
+          const now = performance.now();
+          if (now - lastInferenceTs < 50) return;
+          lastInferenceTs = now;
+          try { await faceMesh.send({ image: video }); } catch {}
+        },
+        width: 640, height: 480
+      });
+
+      await camera.start();
+      setWarning(false, '測定中...');
+
+      // 保存基準があれば復元
+      const saved = loadCalibration();
+      if (saved) {
+        PARAMS.calibYdiff = saved.y;
+        PARAMS.calibNoseZ = saved.z;
+        autoBaseDone = true; // 保存基準があるなら自動基準は使わない
+        setWarning(false, '測定中...');
+      } else {
+        PARAMS.calibYdiff = null;
+        PARAMS.calibNoseZ = null;
+        setWarning(false, '測定中...');
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (!camera) return;
+        if (document.hidden) {
+          try { camera.stop(); } catch {}
+          stopBeepLoop();
+        } else {
+          try { camera.start(); } catch {}
+        }
+      }, { passive: true });
     }
 
-    function updateAdaptiveThresholds(yDiff, noseZ, pitch) {
-      const yStd = yDiffBuffer.getStd();
-      const zStd = noseZBuffer.getStd();
-      const pStd = pitchBuffer.getStd();
+    function onFaceMeshResults(results) {
+      if (!results.multiFaceLandmarks || results.multiFaceLandmarks.length === 0) {
+        faceDetected = false;
+        output.textContent = '顔が検出されていません';
+        return;
+      }
+      faceDetected = true;
 
-      adaptiveThresholds.yDiffRange = Math.max(0.05, yStd * 2);
-      adaptiveThresholds.noseZRange = Math.max(0.03, zStd * 2);
-      adaptiveThresholds.pitchRange = Math.max(10, pStd * 2);
-    }
+      const lm = results.multiFaceLandmarks[0];
+      const nose = lm[1];
+      const leftEye = lm[33];
+      const rightEye = lm[263];
+      const chin = lm[152];
+      const forehead = lm[10];
 
-    // ========== FaceMesh ==========
-    const faceMesh = new FaceMesh({ 
-      locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${f}` 
-    });
-    faceMesh.setOptions({ 
-      maxNumFaces: 1, 
-      refineLandmarks: false, 
-      minDetectionConfidence: 0.5, 
-      minTrackingConfidence: 0.5 
-    });
+      const ey = (leftEye.y + rightEye.y) * 0.5;
+      const yDiff = chin.y - ey;
+      const noseZ = nose.z;
 
-    faceMesh.onResults(results => {
-      const now = performance.now();
-      if (now - lastInferenceTs < 100) return;
-      lastInferenceTs = now;
+      // 平滑化
+      sPitch = (PARAMS.alphaPitch * rawPitch) + (1 - PARAMS.alphaPitch) * sPitch;
+      sRoll  = (PARAMS.alphaRoll * rawRoll) + (1 - PARAMS.alphaRoll) * sRoll;
+      if (sYdiff == null) sYdiff = yDiff;
+      else sYdiff = (PARAMS.alphaYdiff * yDiff) + (1 - PARAMS.alphaYdiff) * sYdiff;
+      if (sNoseZ == null) sNoseZ = noseZ;
+      else sNoseZ = (PARAMS.alphaNoseZ * noseZ) + (1 - PARAMS.alphaNoseZ) * sNoseZ;
+
+      // ★ 自動基準（開始直後30フレーム）
+      if (!autoBaseDone && PARAMS.calibYdiff == null && PARAMS.calibNoseZ == null) {
+        if (autoBaseY == null) autoBaseY = 0;
+        if (autoBaseZ == null) autoBaseZ = 0;
+        autoBaseY += sYdiff;
+        autoBaseZ += sNoseZ;
+        autoBaseCount++;
+        if (autoBaseCount >= 30) {
+          PARAMS.calibYdiff = autoBaseY / 30;
+          PARAMS.calibNoseZ = autoBaseZ / 30;
+          autoBaseDone = true;
+        }
+      }
+
+      // ★ 3秒キャリブレーション処理
+      if (calibMode) {
+        const elapsed = performance.now() - calibStartTs;
+        calibSamples.push({ y: sYdiff, z: sNoseZ });
+        if (elapsed >= 3000) {
+          const avgY = calibSamples.reduce((s, x) => s + x.y, 0) / calibSamples.length;
+          const avgZ = calibSamples.reduce((s, x) => s + x.z, 0) / calibSamples.length;
+          PARAMS.calibYdiff = avgY;
+          PARAMS.calibNoseZ = avgZ;
+          saveCalibration(avgY, avgZ);
+          calibMode = false;
+          calibSamples = [];
+          setWarning(false, 'キャリブレーションが完了しました！');
+          autoBaseDone = true; // キャリブしたら自動基準は使わない
+        }
+        return;
+      }
+
+      faceState.dir  = classifyDirection();
+      faceState.prox = classifyProximity(sNoseZ);
+
+      const pitchAbs = Math.abs(sPitch);
+      const nowBent = isBent(faceState.dir, faceState.prox, pitchAbs);
+      updateSustain(nowBent);
 
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
+      drawPoint(nose, '#00ff00');
+      drawPoint(leftEye, '#ff0000');
+      drawPoint(rightEye, '#ff0000');
+      drawPoint(chin, '#0000ff');
+      drawPoint(forehead, '#ffff00');
 
-      if (!results.multiFaceLandmarks || results.multiFaceLandmarks.length === 0) {
-        faceDetected = false;
-        setWarning(true, '顔が検出できません');
-        output.textContent = '顔が見つかりません';
-        return;
-      }
-      
-      faceDetected = true;
-      const lm = results.multiFaceLandmarks[0];
-      const nose = lm[1];
-      const chin = lm[152];
-
-      drawPoint(nose, '#22c55e');
-      drawPoint(chin, '#2563eb');
-
-      const yDiff = chin.y - nose.y;
-      const noseZ = nose.z;
-      const pitch = pitchBuffer.get() || 0;
-
-      // 移動平均に追加
-      yDiffBuffer.add(yDiff);
-      noseZBuffer.add(noseZ);
-
-      const smoothYdiff = yDiffBuffer.get();
-      const smoothNoseZ = noseZBuffer.get();
-
-      // キャリブレーションモード
-      if (calibMode) {
-        calibSamples.push({ y: smoothYdiff, z: smoothNoseZ, p: pitch });
-
-        if (now - calibStartTs >= 3000) {
-          calibMode = false;
-          if (calibSamples.length > 0) {
-            const sum = calibSamples.reduce((acc, v) => {
-              acc.y += v.y;
-              acc.z += v.z;
-              acc.p += v.p;
-              return acc;
-            }, { y: 0, z: 0, p: 0 });
-            const n = calibSamples.length;
-            baselineYdiff = sum.y / n;
-            baselineNoseZ = sum.z / n;
-            baselinePitch = sum.p / n;
-            
-            saveCalibration(baselineYdiff, baselineNoseZ, baselinePitch);
-            setWarning(false, 'ニュートラルを登録しました');
-          }
-        }
-
-        if (calibMode) {
-          output.textContent = `キャリブレーション中...\n残り: ${Math.ceil((3000 - (now - calibStartTs)) / 1000)}秒`;
-          return;
-        }
-      }
-
-      // 適応的閾値の更新
-      updateAdaptiveThresholds(smoothYdiff, smoothNoseZ, pitch);
-
-      // 姿勢スコア計算
-      const postureScore = calculatePostureScore(smoothYdiff, smoothNoseZ, pitch);
-      
-      // 信頼度バーの更新
-      confidenceBar.style.width = `${postureScore * 100}%`;
-
-      // ヒステリシス判定
-      const isBadNow = postureScore > PARAMS.badPostureThreshold;
-      updateSustain(isBadNow);
-
-      // デバッグ出力
+      const combined = getCombinedForDebug();
       output.textContent =
-        `Pitch: ${pitch.toFixed(2)}°\n` +
-        `yDiff: ${smoothYdiff?.toFixed(4) || 'N/A'}\n` +
-        `noseZ: ${smoothNoseZ?.toFixed(4) || 'N/A'}\n` +
-        `姿勢スコア: ${(postureScore * 100).toFixed(1)}%\n` +
-        `基準値: ${baselineYdiff ? '設定済み' : '未設定'}\n` +
-        `適応範囲: Y±${adaptiveThresholds.yDiffRange.toFixed(3)}`;
+        `Pitch: ${sPitch.toFixed(2)}°\n` +
+        `Roll:  ${sRoll.toFixed(2)}°\n` +
+        `yDiff(平滑): ${sYdiff.toFixed(4)}\n` +
+        `noseZ(平滑): ${sNoseZ.toFixed(4)}\n` +
+        `combined(y+z): ${combined.toFixed(4)}\n` +
+        `顔向き: ${faceState.dir}\n` +
+        `顔距離: ${faceState.prox}\n` +
+        `感度: pitch1=${PARAMS.pitchThreshold1}° pitch2=${PARAMS.pitchThreshold2}° dir=${PARAMS.dirSensitivity}x prox=${PARAMS.proxSensitivity}x`;
 
+      // ログ記録（1秒粒度）
       addLogSample();
-    });
+    }
 
     function drawPoint(normLandmark, color) {
       const x = normLandmark.x * canvas.width;
       const y = normLandmark.y * canvas.height;
-      ctx.beginPath();
-      ctx.arc(x, y, 4, 0, Math.PI * 2);
-      ctx.fillStyle = color;
-      ctx.fill();
+      ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill();
     }
 
-    function updateSustain(isNow) {
+    // combined(y+z) を返す（キャリブ有無に対応）
+    function getCombinedForDebug(){
+      if (PARAMS.calibYdiff != null && PARAMS.calibNoseZ != null){
+        return (sYdiff - PARAMS.calibYdiff) + (sNoseZ - PARAMS.calibNoseZ);
+      }
+      return (sYdiff ?? 0) + (sNoseZ ?? 0);
+    }
+
+    // 顔向き：yDiff + noseZ で判定（ヒステリシス）★感度調整対応
+    function classifyDirection() {
+      const band = PARAMS.absExitBand ?? 0.02;
+      let combined;
+
+      if (PARAMS.calibYdiff != null && PARAMS.calibNoseZ != null){
+        combined = (sYdiff - PARAMS.calibYdiff) + (sNoseZ - PARAMS.calibNoseZ);
+      } else {
+        combined = (sYdiff ?? 0) + (sNoseZ ?? 0);
+      }
+
+      // ★ 感度調整を反映（dirSensitivityで閾値を調整）
+      const downThreshold = -0.04 * PARAMS.dirSensitivity;
+      const upThreshold = 0.05 * PARAMS.dirSensitivity;
+
+      if (!wasDown && combined < downThreshold) { wasDown = true; wasUp = false; return 'down'; }
+      if (wasDown && combined > downThreshold + band) { wasDown = false; }
+
+      if (!wasUp && combined > upThreshold) { wasUp = true; wasDown = false; return 'up'; }
+      if (wasUp && combined < upThreshold - band) { wasUp = false; }
+
+      if (wasDown) return 'down';
+      if (wasUp)   return 'up';
+      return 'straight';
+    }
+
+    function classifyProximity(z) {
+      // ★ 感度調整を反映（proxSensitivityで閾値を調整）
+      if (PARAMS.calibNoseZ != null) {
+        const dz = z - PARAMS.calibNoseZ;
+        const closeEnter = PARAMS.closeEnter * PARAMS.proxSensitivity;
+        const closeExit = PARAMS.closeExit * PARAMS.proxSensitivity;
+        const farEnter = PARAMS.farEnter * PARAMS.proxSensitivity;
+        const farExit = PARAMS.farExit * PARAMS.proxSensitivity;
+
+        if (!wasClose && dz <= closeEnter) { wasClose = true; wasFar = false; return '顔が近い'; }
+        if (wasClose && dz >= closeExit)   { wasClose = false; }
+        if (!wasFar && dz >= farEnter)     { wasFar = true; wasClose = false; return '顔が遠い'; }
+        if (wasFar && dz <= farExit)       { wasFar = false; }
+        if (wasClose) return '顔が近い';
+        if (wasFar)   return '顔が遠い';
+        return '通常距離';
+      } else {
+        const close = PARAMS.absCloseEnter * PARAMS.proxSensitivity;
+        const far = PARAMS.absFarEnter * PARAMS.proxSensitivity;
+        const band = PARAMS.absZExitBand;
+
+        if (!wasClose && z < close) { wasClose = true; wasFar = false; return '顔が近い'; }
+        if (wasClose && z > close + band) { wasClose = false; }
+        if (!wasFar && z > far) { wasFar = true; wasClose = false; }
+        if (wasFar && z < far - band) { wasFar = false; }
+        if (wasClose) return '顔が近い';
+        if (wasFar)   return '顔が遠い';
+        return '通常距離';
+      }
+    }
+
+    // 最終判定（端末角度も考慮）★感度調整対応
+    function isBent(dir, prox, pitchAbs){
+      // ★ 調整可能な閾値を使用
+      if (prox === '顔が近い' && pitchAbs <= PARAMS.pitchThreshold1) return true;
+      if (pitchAbs <= PARAMS.pitchThreshold2) return (dir === 'down' || dir === 'straight');
+      return (dir === 'down');
+    }
+
+    // キャリブ中は判定しない・ビープ止める
+    function updateSustain(isNow){
       if (calibMode) {
         bentState = false;
         enterStart = exitStart = null;
@@ -486,96 +800,15 @@
         const elapsed = t - exitStart;
         if (bentState && elapsed >= PARAMS.clearMs) {
           bentState = false;
-          setWarning(false, '首は曲がっていません');
+          setWarning(false, '姿勢が改善されました');
           stopBeepLoop();
         }
       }
-
-      if (faceDetected) {
-        setWarning(bentState, bentState ? '首が曲がっています' : '首は曲がっていません');
-      }
     }
 
-    let lastWarnText = null, lastWarnBad = null;
-    function setWarning(bad, text) {
-      if (text === lastWarnText && bad === lastWarnBad) return;
-      lastWarnText = text;
-      lastWarnBad = bad;
-      warning.textContent = text;
-      warning.className = bad ? 'bad' : 'ok';
-    }
-
-    async function initCamera() {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'user', width: {ideal: 640}, height: {ideal: 480} },
-        audio: false
-      });
-      video.srcObject = stream;
-      await new Promise(r => video.onloadedmetadata = r);
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-    }
-
-    async function startAll() {
-      if (typeof DeviceOrientationEvent !== 'undefined' && 
-          typeof DeviceOrientationEvent.requestPermission === 'function') {
-        try {
-          const res = await DeviceOrientationEvent.requestPermission();
-          if (res === 'granted') {
-            window.addEventListener('deviceorientation', handleOrientation);
-          } else {
-            output.textContent = 'センサーの利用が許可されませんでした。';
-            return;
-          }
-        } catch {
-          output.textContent = 'センサー許可でエラーが発生しました。';
-          return;
-        }
-      } else {
-        window.addEventListener('deviceorientation', handleOrientation);
-      }
-
-      await initCamera();
-
-      bentState = false;
-      enterStart = exitStart = null;
-      stopBeepLoop();
-      
-      calibMode = false;
-      calibSamples = [];
-      calibStartTs = 0;
-
-      ensureAudio();
-
-      camera = new Camera(video, {
-        onFrame: async () => {
-          const t = performance.now();
-          if (t - lastInferenceTs >= 100) {
-            await faceMesh.send({ image: video });
-          }
-        },
-        width: 640,
-        height: 480
-      });
-      camera.start();
-
-      startBtn.disabled = true;
-      calibBtn.disabled = false;
-      resetBtn.disabled = false;
-
-      const saved = loadCalibration();
-      if (saved) {
-        baselineYdiff = saved.y;
-        baselineNoseZ = saved.z;
-        baselinePitch = saved.p;
-        setWarning(false, '測定中...');
-      } else {
-        setWarning(false, '測定中... (基準姿勢を登録してください)');
-      }
-    }
-
-    function calibrate() {
-      if (!yDiffBuffer.get() || !noseZBuffer.get()) {
+    // 3秒平均キャリブ
+    function calibrate(){
+      if (sYdiff == null || sNoseZ == null) {
         setWarning(true, 'まだ値が安定していません。数秒待ってからもう一度試してください');
         return;
       }
@@ -585,46 +818,38 @@
       setWarning(false, '良い姿勢で3秒間そのまま静止してください');
     }
 
-    function resetCalibration() {
-      baselineYdiff = null;
-      baselineNoseZ = null;
-      baselinePitch = null;
+    function resetCalibration(){
+      PARAMS.calibYdiff = null; PARAMS.calibNoseZ = null;
       calibMode = false;
       calibSamples = [];
       calibStartTs = 0;
-      localStorage.removeItem('posture-calib-v4');
+      localStorage.removeItem('posture-calib');
+
+      // 自動基準もリセット（解除後はまた開始直後の姿勢を基準に）
+      autoBaseY = autoBaseZ = null;
+      autoBaseCount = 0;
+      autoBaseDone = false;
+
       setWarning(false, 'キャリブを解除しました');
     }
 
-    function saveCalibration(y, z, p) {
-      try {
-        localStorage.setItem('posture-calib-v4', JSON.stringify({ y, z, p }));
-      } catch {}
-    }
+    function saveCalibration(y, z){ try { localStorage.setItem('posture-calib', JSON.stringify({ y, z })); } catch {} }
+    function loadCalibration(){ try { return JSON.parse(localStorage.getItem('posture-calib')); } catch { return null; } }
 
-    function loadCalibration() {
-      try {
-        return JSON.parse(localStorage.getItem('posture-calib-v4'));
-      } catch {
-        return null;
-      }
-    }
-
-    // ========== ログ機能 (簡略版) ==========
-    const DB_NAME = 'posture-db-v4';
+    // ============================== ログ保存（IndexedDB） ==============================
+    const DB_NAME = 'posture-db';
     const STORE = 'logs';
     let db = null;
-    let LOGGING = false;
-    let logBuffer = [];
-    let lastLogAt = 0;
 
-    function openDB() {
+    function openDB(){
       return new Promise((resolve, reject) => {
         const req = indexedDB.open(DB_NAME, 1);
         req.onupgradeneeded = (e) => {
           const _db = e.target.result;
           if (!_db.objectStoreNames.contains(STORE)) {
-            _db.createObjectStore(STORE, { keyPath: 'ts' });
+            const os = _db.createObjectStore(STORE, { keyPath: 'ts' });
+            os.createIndex('day', 'day', { unique: false });
+            os.createIndex('day_hour', ['day','hour'], { unique: false });
           }
         };
         req.onsuccess = () => { db = req.result; resolve(db); };
@@ -632,48 +857,84 @@
       });
     }
 
-    async function addLogSample() {
+    function ymdFromTs(ts){
+      const d = new Date(ts);
+      const y = d.getFullYear();
+      const m = String(d.getMonth()+1).padStart(2,'0');
+      const day = String(d.getDate()).padStart(2,'0');
+      return `${y}-${m}-${day}`;
+    }
+
+    // JST(+09:00) の ISO風文字列（ミリ秒付き）
+    function toJstIso(ts){
+      const d = new Date(ts);
+      const parts = Object.fromEntries(
+        new Intl.DateTimeFormat('sv-SE', {
+          timeZone: 'Asia/Tokyo',
+          year: 'numeric', month: '2-digit', day: '2-digit',
+          hour: '2-digit', minute: '2-digit', second: '2-digit',
+          hour12: false
+        }).formatToParts(d).map(p => [p.type, p.value])
+      );
+      const ms = String(d.getMilliseconds()).padStart(3,'0');
+      return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}:${parts.second}.${ms}+09:00`;
+    }
+
+    let LOGGING = false;
+    let logBuffer = [];
+    let lastFlush = 0;
+    const LOG_INTERVAL_MS = 1000;
+    const FLUSH_MS = 5000;
+    let lastLogAt = 0;
+
+    async function addLogSample(){
       if (!LOGGING) return;
       const now = performance.now();
-      if (now - lastLogAt < 1000) return;
+      if (now - lastLogAt < LOG_INTERVAL_MS) return;
       lastLogAt = now;
 
       const ts = Date.now();
-      logBuffer.push({
+      const d = new Date(ts);
+      const entry = {
         ts,
-        pitch: pitchBuffer.get(),
-        yDiff: yDiffBuffer.get(),
-        noseZ: noseZBuffer.get(),
-        score: calculatePostureScore(yDiffBuffer.get(), noseZBuffer.get(), pitchBuffer.get()),
-        bent: bentState
-      });
+        day: ymdFromTs(ts),
+        hour: d.getHours(),
+        pitch: sPitch, roll: sRoll,
+        y: sYdiff, z: sNoseZ,
+        dir: faceState.dir,
+        prox: faceState.prox,
+        bent: !!bentState,
+        // ★ 感度設定もログに記録
+        pitchThreshold1: PARAMS.pitchThreshold1,
+        pitchThreshold2: PARAMS.pitchThreshold2,
+        dirSensitivity: PARAMS.dirSensitivity,
+        proxSensitivity: PARAMS.proxSensitivity,
+      };
+      logBuffer.push(entry);
 
-      if (logBuffer.length >= 5) {
+      if (ts - lastFlush >= FLUSH_MS) {
         await flushLogs();
       }
     }
 
-    async function flushLogs() {
+    async function flushLogs(){
       if (!db || logBuffer.length === 0) return;
       const tx = db.transaction(STORE, 'readwrite');
       const store = tx.objectStore(STORE);
       for (const e of logBuffer) store.put(e);
-      await new Promise((res, rej) => { 
-        tx.oncomplete = res; 
-        tx.onerror = () => rej(tx.error); 
-      });
+      await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
       logBuffer = [];
+      lastFlush = Date.now();
     }
 
-    async function exportCSV() {
+    async function exportCSV(){
       await flushLogs();
       if (!db) await openDB();
 
       const tx = db.transaction(STORE, 'readonly');
       const store = tx.objectStore(STORE);
-      const rows = [['timestamp','pitch','yDiff','noseZ','postureScore','bent']];
+      const rows = [['ts','iso','day','hour','pitch','roll','y','z','dir','prox','bent','pitchThreshold1','pitchThreshold2','dirSensitivity','proxSensitivity']];
       const req = store.openCursor();
-      
       await new Promise((resolve, reject) => {
         req.onsuccess = (e) => {
           const cur = e.target.result;
@@ -681,11 +942,20 @@
           const v = cur.value;
           rows.push([
             v.ts,
-            v.pitch?.toFixed?.(3) || '',
-            v.yDiff?.toFixed?.(5) || '',
-            v.noseZ?.toFixed?.(5) || '',
-            v.score?.toFixed?.(3) || '',
-            v.bent ? 1 : 0
+            toJstIso(v.ts),
+            v.day,
+            v.hour,
+            v.pitch?.toFixed?.(3),
+            v.roll?.toFixed?.(3),
+            v.y?.toFixed?.(5),
+            v.z?.toFixed?.(5),
+            v.dir,
+            v.prox,
+            v.bent ? 1 : 0,
+            v.pitchThreshold1 || 30,
+            v.pitchThreshold2 || 40,
+            v.dirSensitivity?.toFixed?.(2) || 1.0,
+            v.proxSensitivity?.toFixed?.(2) || 1.0,
           ]);
           cur.continue();
         };
@@ -696,24 +966,38 @@
       const blob = new Blob([csv], {type:'text/csv'});
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url;
-      a.download = `posture_improved_${Date.now()}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      const stamp = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+      a.href = url; a.download = `posture_logs_${stamp}.csv`;
+      document.body.appendChild(a); a.click(); a.remove();
       URL.revokeObjectURL(url);
     }
 
-    async function clearAllLogs() {
+    async function clearAllLogs(){
       if (!db) await openDB();
       await flushLogs();
       const tx = db.transaction(STORE, 'readwrite');
       tx.objectStore(STORE).clear();
-      await new Promise((res, rej) => { 
-        tx.oncomplete = res; 
-        tx.onerror = () => rej(tx.error); 
-      });
+      await new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
       setWarning(false, 'ログを全削除しました');
+    }
+
+    // ========== YouTube URL 解析 ==========
+    function parseYouTube(urlStr) {
+      try {
+        const u = new URL(urlStr);
+        const host = u.hostname.replace(/^www\./, '');
+        let id = null;
+        if (host === 'youtube.com' || host === 'm.youtube.com') {
+          if (u.pathname === '/watch') id = u.searchParams.get('v');
+          else if (u.pathname.startsWith('/shorts/')) id = u.pathname.split('/')[2];
+          else if (u.pathname.startsWith('/live/'))   id = u.pathname.split('/')[2];
+        } else if (host === 'youtu.be') {
+          id = u.pathname.slice(1);
+        }
+        return id;
+      } catch {
+        return null;
+      }
     }
 
     // ========== UI配線 ==========
@@ -724,27 +1008,41 @@
       calibBtn.addEventListener('click', calibrate);
       resetBtn.addEventListener('click', resetCalibration);
 
-      const logStartBtn = document.getElementById('logStartBtn');
-      const logStopBtn = document.getElementById('logStopBtn');
+      const logStartBtn  = document.getElementById('logStartBtn');
+      const logStopBtn   = document.getElementById('logStopBtn');
       const exportCsvBtn = document.getElementById('exportCsvBtn');
-      const clearLogBtn = document.getElementById('clearLogBtn');
+      const clearLogBtn  = document.getElementById('clearLogBtn');
 
-      if (logStartBtn) logStartBtn.addEventListener('click', async () => {
-        LOGGING = true;
-        lastLogAt = 0;
-        logStartBtn.disabled = true;
-        logStopBtn.disabled = false;
+      if (logStartBtn) logStartBtn.addEventListener('click', async ()=>{
+        LOGGING = true; lastLogAt = 0; lastFlush = 0;
+        output.textContent += '\n[LOG] ログ記録を開始しました';
+        logStartBtn.disabled = true; logStopBtn.disabled  = false;
       });
 
-      if (logStopBtn) logStopBtn.addEventListener('click', async () => {
-        LOGGING = false;
-        await flushLogs();
-        logStartBtn.disabled = false;
-        logStopBtn.disabled = true;
+      if (logStopBtn) logStopBtn.addEventListener('click', async ()=>{
+        LOGGING = false; await flushLogs();
+        output.textContent += '\n[LOG] ログ記録を停止しました';
+        logStartBtn.disabled = false; logStopBtn.disabled  = true;
       });
 
       if (exportCsvBtn) exportCsvBtn.addEventListener('click', exportCSV);
-      if (clearLogBtn) clearLogBtn.addEventListener('click', clearAllLogs);
+      if (clearLogBtn)  clearLogBtn.addEventListener('click', clearAllLogs);
+
+      // YouTube プレイヤー
+      const ytUrl = document.getElementById('ytUrl');
+      const loadYtBtn = document.getElementById('loadYtBtn');
+      const ytPlayer = document.getElementById('ytPlayer');
+
+      if (loadYtBtn && ytUrl && ytPlayer) {
+        loadYtBtn.addEventListener('click', () => {
+          const id = parseYouTube(ytUrl.value.trim());
+          if (!id) {
+            alert("URLを正しく認識できませんでした");
+            return;
+          }
+          ytPlayer.src = `https://www.youtube.com/embed/${id}?autoplay=1&rel=0`;
+        });
+      }
     });
   </script>
 </body>
